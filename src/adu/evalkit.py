@@ -1,0 +1,167 @@
+"""Walk-forward splitting and the metrics the report is built from.
+
+Standard library only, on purpose. The evaluation harness is the part that must
+still run in two years, on a fresh machine, before anyone installs a model
+dependency. Metrics are thirty lines; a framework would add a version pin to the
+one file that should never need one.
+
+Why not a random split: complaints arrive over time. A random split puts a
+December row into training and a March row into test, so the model sees
+vocabulary that did not exist yet. The score looks good and means nothing.
+
+`time_folds` keeps the order and never trains on a row later than it predicts.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Iterator, Sequence
+from dataclasses import dataclass
+
+from adu.schema import LABEL_NAMES
+
+
+@dataclass(frozen=True)
+class Fold:
+    index: int
+    train_idx: tuple[int, ...]
+    test_idx: tuple[int, ...]
+
+    @property
+    def train_size(self) -> int:
+        return len(self.train_idx)
+
+    @property
+    def test_size(self) -> int:
+        return len(self.test_idx)
+
+
+def time_folds(n_samples: int, n_folds: int = 4, min_train: int = 20) -> Iterator[Fold]:
+    """Expanding-window folds over rows already sorted oldest-first.
+
+    Each fold trains on a contiguous prefix and tests on the block that follows,
+    so `max(train) < min(test)` always holds. A test asserts that invariant,
+    because it is the only thing standing between the report and a leaked score.
+    """
+    if n_folds < 1:
+        raise ValueError("n_folds must be at least 1")
+    if n_samples < min_train + n_folds:
+        raise ValueError(
+            f"need at least {min_train + n_folds} rows for {n_folds} folds "
+            f"with min_train={min_train}, got {n_samples}"
+        )
+
+    # n_samples >= min_train + n_folds guarantees block >= 1, so there is no
+    # separate guard for an empty block: that branch could never run.
+    block = (n_samples - min_train) // n_folds
+
+    for index in range(n_folds):
+        train_end = min_train + block * index
+        test_end = n_samples if index == n_folds - 1 else train_end + block
+        yield Fold(
+            index=index,
+            train_idx=tuple(range(0, train_end)),
+            test_idx=tuple(range(train_end, test_end)),
+        )
+
+
+@dataclass(frozen=True)
+class FoldScore:
+    index: int
+    train_size: int
+    test_size: int
+    macro_f1: float
+    accuracy: float
+
+
+def _safe_div(numerator: float, denominator: float) -> float:
+    return numerator / denominator if denominator else 0.0
+
+
+def per_class_report(
+    y_true: Sequence[str], y_pred: Sequence[str]
+) -> list[dict[str, float | int | str]]:
+    """Precision, recall, F1 and support per label, in schema order.
+
+    Labels absent from both sequences are reported with zero support and zero
+    scores rather than being dropped: a label that never appears in a fold is a
+    finding, not an omission.
+    """
+    report = []
+    for name in LABEL_NAMES:
+        tp = sum(1 for t, p in zip(y_true, y_pred) if t == name and p == name)
+        fp = sum(1 for t, p in zip(y_true, y_pred) if t != name and p == name)
+        fn = sum(1 for t, p in zip(y_true, y_pred) if t == name and p != name)
+        support = sum(1 for t in y_true if t == name)
+        precision = _safe_div(tp, tp + fp)
+        recall = _safe_div(tp, tp + fn)
+        f1 = _safe_div(2 * precision * recall, precision + recall)
+        report.append(
+            {
+                "label": name,
+                "precision": precision,
+                "recall": recall,
+                "f1": f1,
+                "support": support,
+            }
+        )
+    return report
+
+
+def macro_f1(y_true: Sequence[str], y_pred: Sequence[str]) -> float:
+    """Unweighted mean F1 across all six labels.
+
+    Macro rather than weighted: the classes are not equally frequent, and a model
+    that predicts only the majority class scores well on weighted metrics while
+    being useless for triage.
+
+    Consequence worth knowing before quoting a number: a label with zero support
+    scores zero, so even a perfect classifier on a sample missing three labels
+    returns 0.5, not 1.0. That is a feature. It says the sample cannot support
+    the claim.
+    """
+    report = per_class_report(y_true, y_pred)
+    return _safe_div(sum(entry["f1"] for entry in report), len(report))
+
+
+def accuracy(y_true: Sequence[str], y_pred: Sequence[str]) -> float:
+    if len(y_true) != len(y_pred):
+        raise ValueError("y_true and y_pred must have the same length")
+    return _safe_div(sum(1 for t, p in zip(y_true, y_pred) if t == p), len(y_true))
+
+
+def score_fold(fold: Fold, y_true: Sequence[str], y_pred: Sequence[str]) -> FoldScore:
+    return FoldScore(
+        index=fold.index,
+        train_size=fold.train_size,
+        test_size=fold.test_size,
+        macro_f1=macro_f1(y_true, y_pred),
+        accuracy=accuracy(y_true, y_pred),
+    )
+
+
+def confusion(y_true: Sequence[str], y_pred: Sequence[str]) -> list[list[int]]:
+    """Rows are truth, columns are prediction, both in schema order."""
+    index = {name: i for i, name in enumerate(LABEL_NAMES)}
+    matrix = [[0] * len(LABEL_NAMES) for _ in LABEL_NAMES]
+    for truth, pred in zip(y_true, y_pred):
+        if truth in index and pred in index:
+            matrix[index[truth]][index[pred]] += 1
+    return matrix
+
+
+def format_report(folds: Sequence[FoldScore], per_class: Sequence[dict]) -> str:
+    """A plain-text report. Plain text so it pastes into a PR without escaping."""
+    lines = ["fold  train  test  macro_f1  accuracy"]
+    for fold in folds:
+        lines.append(
+            f"{fold.index:>4}  {fold.train_size:>5}  {fold.test_size:>4}  "
+            f"{fold.macro_f1:>8.3f}  {fold.accuracy:>8.3f}"
+        )
+    lines.append("")
+    lines.append("label               precision  recall     f1  support")
+    for entry in per_class:
+        lines.append(
+            f"{entry['label']:<18}  {entry['precision']:>9.3f}  {entry['recall']:>6.3f}  "
+            f"{entry['f1']:>6.3f}  {entry['support']:>7}"
+        )
+    return "\n".join(lines)

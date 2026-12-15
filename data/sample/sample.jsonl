@@ -1,0 +1,24 @@
+{"id": "s001", "text": "Saya transfer ke penjual tapi barang belum dikirim, ini penipuan.", "label": "fraud", "collected_at": "2026-01-04T09:00:00+07:00", "source": "sample"}
+{"id": "s002", "text": "Investasi bodong janji keuntungan 20 persen per bulan, uang saya tidak kembali.", "label": "fraud", "collected_at": "2026-01-05T09:00:00+07:00", "source": "sample"}
+{"id": "s003", "text": "Ada orang mengirim ancaman dan teror lewat pesan setiap malam.", "label": "harassment", "collected_at": "2026-01-06T09:00:00+07:00", "source": "sample"}
+{"id": "s004", "text": "Akun ini menghina dan melakukan pelecehan ke akun saya lalu doxing alamat rumah.", "label": "harassment", "collected_at": "2026-01-07T09:00:00+07:00", "source": "sample"}
+{"id": "s005", "text": "Website judi slot online masih aktif dan menerima deposit via pulsa.", "label": "illegal_content", "collected_at": "2026-01-08T09:00:00+07:00", "source": "sample"}
+{"id": "s006", "text": "Toko menjual obat keras tanpa izin dan sabu, produksi ilegal.", "label": "illegal_content", "collected_at": "2026-01-09T09:00:00+07:00", "source": "sample"}
+{"id": "s007", "text": "Akun palsu mengatasnamakan bank resmi dan meniru logo perusahaan.", "label": "impersonation", "collected_at": "2026-01-10T09:00:00+07:00", "source": "sample"}
+{"id": "s008", "text": "Pesan mengaku petugas pajak, ini tiruan akun resmi.", "label": "impersonation", "collected_at": "2026-01-11T09:00:00+07:00", "source": "sample"}
+{"id": "s009", "text": "Aplikasi error dan tidak bisa login sejak pagi, server down.", "label": "service_failure", "collected_at": "2026-01-12T09:00:00+07:00", "source": "sample"}
+{"id": "s010", "text": "Tagihan ganda dan saldo terpotong, layanan lambat sekali.", "label": "service_failure", "collected_at": "2026-01-13T09:00:00+07:00", "source": "sample"}
+{"id": "s011", "text": "Jam operasional kantor cabang apa hari Sabtu?", "label": "other", "collected_at": "2026-01-14T09:00:00+07:00", "source": "sample"}
+{"id": "s012", "text": "Mohon informasi prosedur pengajuan izin usaha mikro.", "label": "other", "collected_at": "2026-01-15T09:00:00+07:00", "source": "sample"}
+{"id": "s013", "text": "Penipuan dengan kode OTP lewat telepon, uang kembali dong.", "label": "fraud", "collected_at": "2026-01-16T09:00:00+07:00", "source": "sample"}
+{"id": "s014", "text": "Ada ancaman pembunuhan lewat pesan dari akun anonim, tolong tangani.", "label": "harassment", "collected_at": "2026-01-17T09:00:00+07:00", "source": "sample"}
+{"id": "s015", "text": "Situs judi online punya promosi slot baru setiap hari.", "label": "illegal_content", "collected_at": "2026-01-18T09:00:00+07:00", "source": "sample"}
+{"id": "s016", "text": "Orang mengaku keluarga saya lalu meminta transfer, akun palsu.", "label": "impersonation", "collected_at": "2026-01-19T09:00:00+07:00", "source": "sample"}
+{"id": "s017", "text": "Aplikasi aplikasi lambat dan gagal saat kirim uang, angka salah.", "label": "service_failure", "collected_at": "2026-01-20T09:00:00+07:00", "source": "sample"}
+{"id": "s018", "text": "Bagaimana cara mengganti nomor HP di akun?", "label": "other", "collected_at": "2026-01-21T09:00:00+07:00", "source": "sample"}
+{"id": "s019", "text": "Penjual membatalkan pesanan setelah transfer, ini penipuan.", "label": "fraud", "collected_at": "2026-01-22T09:00:00+07:00", "source": "sample"}
+{"id": "s020", "text": "Akun menghina fisik saya dan mengancam sebar foto.", "label": "harassment", "collected_at": "2026-01-23T09:00:00+07:00", "source": "sample"}
+{"id": "s021", "text": "Toko menjual barang bajakan dan obat keras tanpa izin.", "label": "illegal_content", "collected_at": "2026-01-24T09:00:00+07:00", "source": "sample"}
+{"id": "s022", "text": "Nomor resmi mengatasnamakan dinas, pesan itu tiruan.", "label": "impersonation", "collected_at": "2026-01-25T09:00:00+07:00", "source": "sample"}
+{"id": "s023", "text": "Layanan tidak bisa diakses, error 500 di aplikasi web.", "label": "service_failure", "collected_at": "2026-01-26T09:00:00+07:00", "source": "sample"}
+{"id": "s024", "text": "Apakah ada biaya administrasi untuk permohonan tersebut?", "label": "other", "collected_at": "2026-01-27T09:00:00+07:00", "source": "sample"}

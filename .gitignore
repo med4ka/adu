@@ -1,0 +1,31 @@
+# Python
+__pycache__/
+*.py[cod]
+*.py,cover
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Environments
+.env
+.env.*
+!.env.example
+.venv/
+venv/
+
+# Data: never commit scraped raw pages or the working dataset
+data/raw/
+data/interim/
+*.html
+*.har
+
+# Model artifacts
+models/
+*.joblib
+*.pkl
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
