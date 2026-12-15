@@ -68,7 +68,8 @@ way to break that.
 
 ## Data sources
 
-Investigated on 2026-12-15; details and evidence in `docs/DATA-SOURCE.md`.
+Investigated on 2026-12-15; details and evidence in `docs/DATA-SOURCE.md` and
+`docs/DATASET.md`.
 
 | Source | Observed | Use |
 | --- | --- | --- |
@@ -79,8 +80,24 @@ Investigated on 2026-12-15; details and evidence in `docs/DATA-SOURCE.md`.
 
 The Komdigi complaint portal takes reports and returns a tracking code. It does
 not publish the text of those reports, so there is nothing to scrape from it.
-Any dataset therefore has to come from sources that publish complaint text, or
-from annotation, and `docs/DATA-SOURCE.md` records what was checked.
+
+No public Indonesian dataset carries these six labels. The two nearest
+neighbours are hate-speech corpora under CC BY-NC-SA 4.0, which cannot be used
+if others are to build on the result. The plan is therefore to annotate 200 rows
+ourselves and release that data under CC BY 4.0. `docs/DATASET.md` records every
+candidate, its verified license, and why it was rejected.
+
+## Annotating
+
+```bash
+python scripts/annotate.py check data/sheets/sheet.csv
+python scripts/annotate.py export data/sheets/sheet.csv data/dataset.jsonl
+```
+
+A sheet is four columns: `id`, `text`, `label`, `note`. The label is the
+Indonesian name from the table above, so annotators work in the language they
+think in. The export converts it and refuses anything unrecognised. A starter
+sheet is in `data/sheets/sheet-template.csv`.
 
 ## Layout
 
@@ -89,8 +106,11 @@ src/adu/schema.py      label space, Indonesian name mapping
 src/adu/baseline.py    keyword baseline, sklearn-shaped
 src/adu/evalkit.py     chronological folds, metrics, report formatting
 scripts/evaluate.py    run the baseline through the folds
-tests/                 21 unittest cases, no dependencies
+scripts/annotate.py    validate and export a label sheet
+tests/                 22 unittest cases, no dependencies
 data/sample/           24 synthetic rows for the smoke test
+data/sheets/           label sheet format and template
+docs/                  source and dataset research
 ```
 
 ## Contributing

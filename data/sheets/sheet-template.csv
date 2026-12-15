@@ -1,0 +1,14 @@
+id,text,label,note
+a001,"Saya transfer uang ke penjual, barang tidak dikirim sampai sekarang",penipuan,
+a002,"Penawaran investasi menjanjikan untung besar, ternyata tidak dibayar",penipuan,
+a003,"Akun anonim mengirim ancaman dan menghina keluarga saya",perundungan,
+a004,"Ada akun yang menyebar data pribadi saya tanpa izin",perundungan,
+a005,"Situs judi online masih bisa diakses dari Indonesia",konten_ilegal,
+a006,"Toko menjual produk bajakan dan obat tanpa izin edar",konten_ilegal,
+a007,"Akun mengatasnamakan bank resmi dan meminta kode OTP",peniruan_identitas,
+a008,"Nomor WhatsApp mengaku petugas dinas, ini akun palsu",peniruan_identitas,
+a009,"Aplikasi error dan tidak bisa login sejak pagi",gangguan_layanan,
+a010,"Tagihan saya dobel dan saldo terpotong padahal tidak ada transaksi",gangguan_layanan,
+a011,"Bagaimana cara mengubah nomor telepon di akun saya?",lainnya,
+a012,"Jam operasional kantor cabang hari Sabtu pukul berapa?",lainnya,
+a013,"Ini kasus yang tidak cocok dengan label mana pun, sekadar pertanyaan umum",lainnya
