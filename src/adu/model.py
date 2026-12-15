@@ -15,9 +15,11 @@ Vocabulary, IDF and class counts are all built from the training fold passed to
 
 from __future__ import annotations
 
+import json
 import math
 import re
 from collections.abc import Iterable, Sequence
+from pathlib import Path
 
 TOKEN = re.compile(r"[a-z]+|[0-9]+")
 
@@ -184,3 +186,43 @@ class TfidfNaiveBayes:
             total = sum(exponentials.values())
             rows.append({label: value / total for label, value in exponentials.items()})
         return rows
+
+    # -- persistence -----------------------------------------------------
+
+    def save(self, path: str | Path) -> None:
+        """Write the fitted state as JSON.
+
+        JSON rather than pickle: a model file someone else downloads should not
+        be able to execute code when they load it. Everything here is numbers
+        and strings, and `ngram` records the tokenizer setting so a reloaded
+        model tokenises exactly as it was trained.
+        """
+        if not self.classes_:
+            raise ValueError("fit before save")
+        state = {
+            "version": 1,
+            "alpha": self.alpha,
+            "ngram": self.ngram,
+            "prior_mode": self.prior,
+            "classes": self.classes_,
+            "idf": self.idf,
+            "prior": self._prior,
+            "weight_sum": self._weight_sum,
+            "total": self._total,
+            "vocab_size": self._vocab_size,
+        }
+        Path(path).write_text(json.dumps(state), encoding="utf-8")
+
+    @classmethod
+    def load(cls, path: str | Path) -> TfidfNaiveBayes:
+        state = json.loads(Path(path).read_text(encoding="utf-8"))
+        if state.get("version") != 1:
+            raise ValueError(f"unsupported model version: {state.get('version')!r}")
+        model = cls(alpha=state["alpha"], prior=state["prior_mode"], ngram=state["ngram"])
+        model.classes_ = state["classes"]
+        model.idf = state["idf"]
+        model._prior = state["prior"]
+        model._weight_sum = state["weight_sum"]
+        model._total = state["total"]
+        model._vocab_size = state["vocab_size"]
+        return model

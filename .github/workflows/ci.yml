@@ -34,9 +34,14 @@ jobs:
       - name: Smoke-run the evaluator on the sample
         run: python scripts/evaluate.py data/sample/sample.jsonl --folds 3 --min-train 8
 
+      - name: Smoke-run train and predict
+        run: |
+          python scripts/train.py --data data/sample/sample.jsonl --out /tmp/model.json
+          echo "aku marah sama kamu" | python scripts/predict.py --model /tmp/model.json
+
       # The real dataset lives in data/emot.jsonl and is not committed, so this
       # step only runs when the file is present. Underscore marks it skipped in
       # the log rather than looking like a pass.
       - name: Evaluator on the real dataset (optional)
         if: hashFiles('data/emot.jsonl') != ''
-        run: python scripts/evaluate.py data/emot.jsonl --folds 4 --stratified --labels emot
+        run: python scripts/evaluate.py data/emot.jsonl --folds 4 --stratified --labels emot --model

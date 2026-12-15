@@ -79,6 +79,43 @@ Install the optional model dependencies only when a model exists:
 pip install -e ".[dev]"
 ```
 
+## Use the model
+
+Train once, then classify any line:
+
+```bash
+python scripts/train.py --data data/emot.jsonl --out models/emot.json
+python scripts/predict.py --model models/emot.json "aku takut banget sama dia"
+echo "aku marah sama kamu" | python scripts/predict.py --model models/emot.json --json
+```
+
+```
+fear       50%  aku takut banget sama dia
+           24%  (love)
+           10%  (sadness)
+```
+
+Each line gets a label, a confidence, and the two runners-up. The runners-up
+are there for a reason: a message reading 45% fear and 40% anger is not a
+confident fear, and a triage desk wants to see the split.
+
+`models/emot.json` is a single JSON file, about 1.3 MB. Loading it cannot
+execute code, unlike pickle. It is not committed: `models/` is gitignored and
+one training command rebuilds it in a second.
+
+### Known weakness: short inputs
+
+The model was trained on tweets, which are long and chatty. Short inputs
+behave badly. "aku marah sama kamu" comes back as love 40% and anger 27%,
+because `kamu` and `aku` are frequent in love tweets and the model has no way
+to know that `marah` should dominate a three-word sentence.
+
+Removing a stopword list does not fix it cleanly: mean macro F1 stays flat
+(0.613 to 0.615) while the sanity string flips to anger 51%. The stopword list
+is therefore not shipped. What would fix it is a training set with short
+messages, and EmoT does not have one. Until then, do not treat a prediction on
+a very short sentence as a decision.
+
 ## What is measured
 
 - **macro F1** across the label set being scored, per fold and on the final fold
@@ -96,7 +133,7 @@ Three floors and one model, all on the same final fold (878 rows):
 | Line | macro F1 | accuracy |
 | --- | --- | --- |
 | Majority class | 0.080 | 0.251 |
-| Keyword cues | 0.434 | — |
+| Keyword cues | 0.434 | n/a |
 | **TF-IDF + Naive Bayes, uniform prior** | **0.635** | **0.638** |
 
 Two earlier versions of the model, kept here because the comparison is the
@@ -132,8 +169,32 @@ Fear precision stays high (0.800) and recall improved 0.295 → 0.496. Sadness i
 now the weakest class at 0.482 precision, and it is the next one to look at
 rather than the average.
 
-Also measured and rejected: bigrams (macro F1 0.506, worse), and fully balanced
-1/count priors (0.596 mean, better than empirical but worse than uniform).
+### Why sadness is weak, and what did not fix it
+
+Over all four folds, sadness is misread as anger 179 times and as love 56 times.
+Its top-weighted terms in the model are `yang`, `di`, `yg`, `dan`, `aku`, all
+function words. Fear has `takut`, love has `sayang` and `cinta`, anger has
+`marah`. Sadness has no distinctive word of its own in this corpus, so a
+bag-of-words model has nothing sharp to hold.
+
+Tested and rejected, all on the same four folds:
+
+| Change | mean macro F1 | sadness F1 |
+| --- | --- | --- |
+| baseline | 0.613 | 0.511 |
+| stopword removal | 0.615 | 0.511 |
+| `min_df=2` | 0.623 | 0.491 |
+| `min_df=3` | 0.611 | 0.484 |
+| `alpha=0.2` | 0.614 | 0.499 |
+| `alpha=1.0` | 0.595 | 0.513 |
+
+`min_df=2` raises the average by discarding rare terms, and sadness falls with
+it. Nothing here is a sadness fix, so nothing was adopted. The next lever is
+character n-grams or a small word-level model that reads order, not another
+hyperparameter.
+
+Also measured, earlier: bigrams (macro F1 0.506, worse), fully balanced 1/count
+priors (0.596 mean, better than empirical but worse than uniform).
 
 `--model` runs `src/adu/model.py`, standard library only, about a second to
 train. The keyword floor is `scripts/emot_keyword_floor.py`, with cues written
@@ -219,10 +280,12 @@ src/adu/baseline.py            keyword baseline, sklearn-shaped
 src/adu/model.py               TF-IDF + multinomial Naive Bayes, stdlib
 src/adu/evalkit.py             chronological and stratified folds, metrics
 scripts/evaluate.py            run a model or baseline through the folds
+scripts/train.py               fit on a dataset and save the model as JSON
+scripts/predict.py             classify text with a saved model
 scripts/emot_keyword_floor.py  keyword cues for the five emotion labels
 scripts/annotate.py            validate and export a label sheet
 scripts/ingest_indonlu.py      EmoT and SmSA files to JSONL
-tests/                         58 unittest cases, no dependencies
+tests/                         66 unittest cases, no dependencies
 data/sample/                   24 synthetic rows for the smoke test
 data/sheets/                   label sheet format and template
 docs/                          source and dataset research
