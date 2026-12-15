@@ -1,6 +1,12 @@
 """Run the baseline through walk-forward folds and print the report.
 
-    python scripts/evaluate.py data/sample/sample.jsonl --folds 3
+    python scripts/evaluate.py data/sample/sample.jsonl --folds 3 --min-train 8
+    python scripts/evaluate.py data/emot.jsonl --folds 4 --stratified --labels emot
+
+With timestamps the folds are chronological (`time_folds`). Without them the
+data has no ordering, so `--stratified` is accepted and the report says which
+mode ran: a shuffled fold answers "can the model separate these labels", not
+"will it hold up next month".
 
 Exits non-zero when the input cannot produce folds, so CI notices a dataset that
 quietly shrank below the minimum.
@@ -22,26 +28,17 @@ from adu.evalkit import (  # noqa: E402
     macro_f1,
     per_class_report,
     score_fold,
+    stratified_folds,
     time_folds,
 )
 
-
-def load_records(path: Path) -> list[dict]:
-    records = []
-    with path.open(encoding="utf-8") as handle:
-        for lineno, line in enumerate(handle, start=1):
-            line = line.strip()
-            if not line:
-                continue
-            try:
-                record = json.loads(line)
-            except json.JSONDecodeError as error:
-                raise SystemExit(f"{path}:{lineno}: invalid JSON ({error})") from error
-            for field in ("id", "text", "label", "collected_at"):
-                if field not in record:
-                    raise SystemExit(f"{path}:{lineno}: missing field {field!r}")
-            records.append(record)
-    return records
+# Label sets the six-class keyword baseline does not speak. For these the
+# evaluator still measures, using the majority class as the only floor, and it
+# reports that instead of pretending the keyword cues fit.
+OTHER_LABEL_SETS = {
+    "emot": ("anger", "happy", "sadness", "fear", "love"),
+    "smsa": ("positive", "negative", "neutral"),
+}
 
 
 class MajorityBaseline:
@@ -62,26 +59,66 @@ class MajorityBaseline:
         return [self.label] * len(texts)
 
 
+def load_records(path: Path) -> list[dict]:
+    records = []
+    with path.open(encoding="utf-8") as handle:
+        for lineno, line in enumerate(handle, start=1):
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                record = json.loads(line)
+            except json.JSONDecodeError as error:
+                raise SystemExit(f"{path}:{lineno}: invalid JSON ({error})") from error
+            for field in ("id", "text", "label"):
+                if field not in record:
+                    raise SystemExit(f"{path}:{lineno}: missing field {field!r}")
+            records.append(record)
+    return records
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="walk-forward evaluation")
     parser.add_argument("dataset", type=Path)
     parser.add_argument("--folds", type=int, default=4)
     parser.add_argument("--min-train", type=int, default=8)
+    parser.add_argument(
+        "--stratified", action="store_true", help="shuffled folds, no timestamps needed"
+    )
+    parser.add_argument("--labels", choices=tuple(OTHER_LABEL_SETS), default="")
     parser.add_argument("--json", action="store_true", help="emit machine-readable output")
     args = parser.parse_args(argv)
 
     records = load_records(args.dataset)
-    # Order matters: the split is chronological, so the file must be sorted by
-    # collection time before folds mean anything.
-    records.sort(key=lambda record: record["collected_at"])
+
+    has_time = all("collected_at" in record for record in records)
+    if not has_time and not args.stratified:
+        print(
+            "records have no collected_at, so chronological folds cannot be built.\n"
+            "Pass --stratified to accept shuffled folds; the report will say so.",
+            file=sys.stderr,
+        )
+        return 1
+
+    if has_time:
+        records.sort(key=lambda record: record["collected_at"])
+        folds = list(time_folds(len(records), n_folds=args.folds, min_train=args.min_train))
+        mode = "chronological"
+    else:
+        labels_for_folds = [record["label"] for record in records]
+        folds = list(stratified_folds(labels_for_folds, n_folds=args.folds))
+        mode = "stratified"
+
+    if not folds:
+        print("no folds produced", file=sys.stderr)
+        return 1
 
     texts = [record["text"] for record in records]
     labels = [record["label"] for record in records]
 
-    folds = list(time_folds(len(records), n_folds=args.folds, min_train=args.min_train))
-    if not folds:
-        print("no folds produced", file=sys.stderr)
-        return 1
+    use_keywords = not args.labels
+    known = OTHER_LABEL_SETS.get(args.labels)
+    scored_labels = known  # None means "use the schema's six classes"
 
     rows = []
     final_truth: list[str] = []
@@ -94,32 +131,34 @@ def main(argv: list[str] | None = None) -> int:
         test_texts = [texts[i] for i in fold.test_idx]
         test_labels = [labels[i] for i in fold.test_idx]
 
-        model = KeywordBaseline().fit(train_texts, train_labels)
         majority = MajorityBaseline().fit(train_texts, train_labels)
-
-        predictions = model.predict(test_texts)
         majority_predictions = majority.predict(test_texts)
 
-        rows.append(score_fold(fold, test_labels, predictions))
-        final_truth, final_pred, final_majority = (
-            test_labels,
-            predictions,
-            majority_predictions,
-        )
+        if use_keywords:
+            model = KeywordBaseline().fit(train_texts, train_labels)
+            predictions = model.predict(test_texts)
+        else:
+            # No cues exist for these label sets, so the majority class is the
+            # only floor and both report lines read the same on purpose.
+            predictions = majority_predictions
 
-    report = per_class_report(final_truth, final_pred)
+        rows.append(score_fold(fold, test_labels, predictions, scored_labels))
+        final_truth, final_pred, final_majority = test_labels, predictions, majority_predictions
+
+    per_class = per_class_report(final_truth, final_pred, scored_labels)
 
     if args.json:
         print(
             json.dumps(
                 {
+                    "mode": mode,
+                    "rows": len(records),
                     "folds": [fold.__dict__ for fold in rows],
                     "final_fold": {
-                        "macro_f1": macro_f1(final_truth, final_pred),
+                        "macro_f1": macro_f1(final_truth, final_pred, scored_labels),
                         "accuracy": accuracy(final_truth, final_pred),
-                        "majority_macro_f1": macro_f1(final_truth, final_majority),
+                        "majority_macro_f1": macro_f1(final_truth, final_majority, scored_labels),
                         "majority_accuracy": accuracy(final_truth, final_majority),
-                        "per_class": report,
                     },
                 },
                 indent=2,
@@ -127,14 +166,20 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 0
 
-    print(format_report(rows, report))
+    print(format_report(rows, per_class))
     print()
-    print(f"final fold, keyword baseline : macro_f1={macro_f1(final_truth, final_pred):.3f}"
-          f"  accuracy={accuracy(final_truth, final_pred):.3f}")
-    print(f"final fold, majority class   : macro_f1={macro_f1(final_truth, final_majority):.3f}"
-          f"  accuracy={accuracy(final_truth, final_majority):.3f}")
+    print(f"split mode: {mode}" + ("" if has_time else " (no timestamps: scores are weaker)"))
+    keyword_f1 = macro_f1(final_truth, final_pred, scored_labels)
+    keyword_acc = accuracy(final_truth, final_pred)
+    majority_f1 = macro_f1(final_truth, final_majority, scored_labels)
+    majority_acc = accuracy(final_truth, final_majority)
+    print(f"final fold, keyword baseline : macro_f1={keyword_f1:.3f}  accuracy={keyword_acc:.3f}")
+    print(f"final fold, majority class   : macro_f1={majority_f1:.3f}  accuracy={majority_acc:.3f}")
     print()
-    print("A model ships only when it beats both rows above on the same final fold.")
+    if use_keywords:
+        print("A model ships only when it beats both rows above on the same final fold.")
+    else:
+        print(f"label set '{args.labels}' has no keyword cues; the majority class is the floor.")
     return 0
 
 

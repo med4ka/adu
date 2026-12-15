@@ -15,6 +15,7 @@ from adu.evalkit import (
     macro_f1,
     per_class_report,
     score_fold,
+    stratified_folds,
     time_folds,
 )
 
@@ -115,6 +116,52 @@ class MetricTests(unittest.TestCase):
         self.assertIn("macro_f1", text)
         self.assertIn("precision", text)
         self.assertIn("service_failure", text)
+
+
+class ForeignLabelSetTests(unittest.TestCase):
+    """The evaluator must not report zeros because it looked for the wrong labels."""
+
+    def test_explicit_labels_are_scored(self) -> None:
+        truth = ["anger", "happy", "anger", "fear"]
+        report = per_class_report(truth, truth, ["anger", "happy", "fear", "sadness", "love"])
+        self.assertEqual([entry["label"] for entry in report][:3], ["anger", "happy", "fear"])
+        self.assertAlmostEqual(macro_f1(truth, truth, ["anger", "happy", "fear"]), 1.0)
+
+    def test_default_labels_ignore_foreign_rows(self) -> None:
+        # Guards the bug that produced a 0.000 report: the six complaint classes
+        # do not match emotion labels, so everything fell outside the report.
+        report = per_class_report(["anger"], ["anger"])
+        self.assertEqual(report[0]["support"], 0)
+
+
+class StratifiedFoldTests(unittest.TestCase):
+    def test_every_label_appears_in_every_fold_when_large_enough(self) -> None:
+        labels = ["a"] * 40 + ["b"] * 40 + ["c"] * 40
+        for fold in stratified_folds(labels, n_folds=4):
+            seen = {labels[i] for i in fold.test_idx}
+            self.assertEqual(seen, {"a", "b", "c"}, f"fold {fold.index} lost a label")
+
+    def test_train_and_test_never_overlap(self) -> None:
+        labels = ["a"] * 20 + ["b"] * 20
+        for fold in stratified_folds(labels, n_folds=4):
+            self.assertFalse(set(fold.train_idx) & set(fold.test_idx))
+
+    def test_folds_cover_every_row_exactly_once(self) -> None:
+        labels = ["a"] * 12 + ["b"] * 12
+        covered = [i for fold in stratified_folds(labels, n_folds=3) for i in fold.test_idx]
+        self.assertEqual(sorted(covered), list(range(len(labels))))
+
+    def test_deterministic_for_a_seed(self) -> None:
+        labels = ["a", "b"] * 20
+        first = [f.test_idx for f in stratified_folds(labels, n_folds=4, seed=3)]
+        second = [f.test_idx for f in stratified_folds(labels, n_folds=4, seed=3)]
+        self.assertEqual(first, second)
+
+    def test_rejects_impossible_input(self) -> None:
+        with self.assertRaises(ValueError):
+            list(stratified_folds(["a"], n_folds=2))
+        with self.assertRaises(ValueError):
+            list(stratified_folds(["a", "b"], n_folds=1))
 
 
 if __name__ == "__main__":

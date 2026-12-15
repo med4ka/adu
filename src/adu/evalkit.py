@@ -14,6 +14,7 @@ vocabulary that did not exist yet. The score looks good and means nothing.
 
 from __future__ import annotations
 
+import random
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 
@@ -64,6 +65,45 @@ def time_folds(n_samples: int, n_folds: int = 4, min_train: int = 20) -> Iterato
         )
 
 
+def stratified_folds(
+    labels: Sequence[str], n_folds: int = 4, seed: int = 7
+) -> Iterator[Fold]:
+    """Shuffled folds that keep the label mix, for data with no timestamps.
+
+    Weaker than `time_folds` and the docstring says so on purpose. With no
+    collection date there is no way to prove a row is not the same event as one
+    in training, so a score from these folds answers "can the model separate
+    these labels" and not "will it hold up next month".
+
+    Rows are dealt per label, round robin, so every fold sees every label that
+    appears often enough.
+    """
+    if n_folds < 2:
+        raise ValueError("n_folds must be at least 2 for stratified folds")
+    if len(labels) < n_folds:
+        raise ValueError(f"need at least {n_folds} rows, got {len(labels)}")
+
+    by_label: dict[str, list[int]] = {}
+    for index, label in enumerate(labels):
+        by_label.setdefault(label, []).append(index)
+
+    buckets: list[list[int]] = [[] for _ in range(n_folds)]
+    for label in sorted(by_label):
+        indices = list(by_label[label])
+        random.Random(f"{seed}-{label}").shuffle(indices)
+        for position, index in enumerate(indices):
+            buckets[position % n_folds].append(index)
+
+    for fold_index in range(n_folds):
+        test = tuple(sorted(buckets[fold_index]))
+        train = tuple(
+            sorted(i for j, bucket in enumerate(buckets) if j != fold_index for i in bucket)
+        )
+        if not test:
+            continue
+        yield Fold(index=fold_index, train_idx=train, test_idx=test)
+
+
 @dataclass(frozen=True)
 class FoldScore:
     index: int
@@ -92,17 +132,24 @@ def _pairs(y_true: Sequence[str], y_pred: Sequence[str]):
 
 
 def per_class_report(
-    y_true: Sequence[str], y_pred: Sequence[str]
+    y_true: Sequence[str],
+    y_pred: Sequence[str],
+    labels: Sequence[str] | None = None,
 ) -> list[dict[str, float | int | str]]:
-    """Precision, recall, F1 and support per label, in schema order.
+    """Precision, recall, F1 and support per label, in the given order.
+
+    `labels` defaults to the schema's six classes. Pass it explicitly when
+    evaluating a different label set, otherwise every row falls outside the
+    report and every score reads zero.
 
     Labels absent from both sequences are reported with zero support and zero
     scores rather than being dropped: a label that never appears in a fold is a
     finding, not an omission.
     """
+    label_names = tuple(labels) if labels is not None else LABEL_NAMES
     pairs = list(_pairs(y_true, y_pred))
     report = []
-    for name in LABEL_NAMES:
+    for name in label_names:
         tp = sum(1 for t, p in pairs if t == name and p == name)
         fp = sum(1 for t, p in pairs if t != name and p == name)
         fn = sum(1 for t, p in pairs if t == name and p != name)
@@ -122,8 +169,10 @@ def per_class_report(
     return report
 
 
-def macro_f1(y_true: Sequence[str], y_pred: Sequence[str]) -> float:
-    """Unweighted mean F1 across all six labels.
+def macro_f1(
+    y_true: Sequence[str], y_pred: Sequence[str], labels: Sequence[str] | None = None
+) -> float:
+    """Unweighted mean F1 across the labels that occur in truth or prediction.
 
     Macro rather than weighted: the classes are not equally frequent, and a model
     that predicts only the majority class scores well on weighted metrics while
@@ -133,8 +182,15 @@ def macro_f1(y_true: Sequence[str], y_pred: Sequence[str]) -> float:
     scores zero, so even a perfect classifier on a sample missing three labels
     returns 0.5, not 1.0. That is a feature. It says the sample cannot support
     the claim.
+
+    When `labels` is given, only those labels are averaged. `evaluate.py` passes
+    the label set of the task being run, because averaging an emotion run over
+    the six complaint classes reports zeros that mean nothing.
     """
-    report = per_class_report(y_true, y_pred)
+    if labels is None:
+        report = per_class_report(y_true, y_pred)
+    else:
+        report = per_class_report(y_true, y_pred, labels)
     return _safe_div(sum(entry["f1"] for entry in report), len(report))
 
 
@@ -143,20 +199,28 @@ def accuracy(y_true: Sequence[str], y_pred: Sequence[str]) -> float:
     return _safe_div(sum(1 for t, p in pairs if t == p), len(y_true))
 
 
-def score_fold(fold: Fold, y_true: Sequence[str], y_pred: Sequence[str]) -> FoldScore:
+def score_fold(
+    fold: Fold,
+    y_true: Sequence[str],
+    y_pred: Sequence[str],
+    labels: Sequence[str] | None = None,
+) -> FoldScore:
     return FoldScore(
         index=fold.index,
         train_size=fold.train_size,
         test_size=fold.test_size,
-        macro_f1=macro_f1(y_true, y_pred),
+        macro_f1=macro_f1(y_true, y_pred, labels),
         accuracy=accuracy(y_true, y_pred),
     )
 
 
-def confusion(y_true: Sequence[str], y_pred: Sequence[str]) -> list[list[int]]:
-    """Rows are truth, columns are prediction, both in schema order."""
-    index = {name: i for i, name in enumerate(LABEL_NAMES)}
-    matrix = [[0] * len(LABEL_NAMES) for _ in LABEL_NAMES]
+def confusion(
+    y_true: Sequence[str], y_pred: Sequence[str], labels: Sequence[str] | None = None
+) -> list[list[int]]:
+    """Rows are truth, columns are prediction, in the given label order."""
+    names = tuple(labels) if labels is not None else LABEL_NAMES
+    index = {name: i for i, name in enumerate(names)}
+    matrix = [[0] * len(names) for _ in names]
     for truth, pred in _pairs(y_true, y_pred):
         if truth in index and pred in index:
             matrix[index[truth]][index[pred]] += 1

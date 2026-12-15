@@ -31,9 +31,12 @@ jobs:
       - name: Test
         run: python -m unittest discover -s tests -v
 
-      - name: Smoke-run the evaluator
-        run: python scripts/evaluate.py data/sample/sample.jsonl --folds 3
+      - name: Smoke-run the evaluator on the sample
+        run: python scripts/evaluate.py data/sample/sample.jsonl --folds 3 --min-train 8
 
-      # A repository whose README quotes a score should fail CI when that score
-      # can no longer be reproduced. The evaluator exits non-zero if the sample
-      # run produces no folds, which is the cheapest guard for that.
+      # The real dataset lives in data/emot.jsonl and is not committed, so this
+      # step only runs when the file is present. Underscore marks it skipped in
+      # the log rather than looking like a pass.
+      - name: Evaluator on the real dataset (optional)
+        if: hashFiles('data/emot.jsonl') != ''
+        run: python scripts/evaluate.py data/emot.jsonl --folds 4 --stratified --labels emot

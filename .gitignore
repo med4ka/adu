@@ -14,9 +14,12 @@ htmlcov/
 .venv/
 venv/
 
-# Data: never commit scraped raw pages or the working dataset
+# Data: never commit scraped raw pages, the downloaded source files, or the
+# working dataset. data/emot.jsonl is rebuildable with scripts/ingest_indonlu.py
+# in seconds, so it does not belong in git.
 data/raw/
 data/interim/
+data/*.jsonl
 *.html
 *.har
 

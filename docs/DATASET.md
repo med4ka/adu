@@ -78,3 +78,44 @@ Fallback in order:
 - `api.github.com/repos/IndoNLP/nusax` returned `Apache-2.0`.
 - `data.mendeley.com` dataset API returned HTTP 400 for the customer-review set, so its license is unconfirmed here.
 - `zenodo.org/api/records?q=LaporGub` returned 3 records, none a downloadable complaint corpus.
+
+## Addendum 2026-12-15: the data exists in IndoNLU, and here is its real shape
+
+The benchmark files are in `github.com/IndoNLP/indonlu` under `dataset/`, not in
+the Hugging Face repo (that one only carries a loading script). Downloaded and
+counted directly:
+
+| Task | File | Rows | Labels (counted) |
+| --- | --- | --- | --- |
+| EmoT | `emot_emotion-twitter/train_preprocess.csv` | 3,521 | anger 881, happy 814, sadness 798, fear 519, love 509 |
+| SmSA | `smsa_doc-sentiment-prosa/train_preprocess.tsv` | 11,000 | positive 6,416, negative 3,436, neutral 1,148 |
+
+EmoT columns are `label,tweet`. SmSA columns are `text,label` with no header row.
+Both are two-column tabular and load with the standard library.
+
+Licensing: the repository LICENSE file is Apache-2.0, while the Hugging Face
+card says MIT. Both are permissive, so either reading allows commercial reuse.
+Record the discrepancy in the README instead of picking one and staying quiet.
+
+### The recommendation this supports
+
+EmoT is the dataset to start with, for one reason that matters more than novelty:
+it is real human annotation, permissively licensed, small enough to iterate on a
+CPU, and its five labels are the emotions that make a complaint urgent. Anger
+and fear are what a triage desk sorts by first.
+
+That means a task change. `adu` stops being six-class complaint routing and
+becomes five-class emotion triage in Indonesian. The six-class complaint
+taxonomy moves to a V2 note, blocked on a dataset that does not yet exist.
+
+What the repository gains: a working model trained on real data, with a licence
+story that survives scrutiny. What it loses: the complaint framing, and the
+claim to a novel label space.
+
+### If the complaint framing is worth keeping
+
+Then the only honest route is still annotation, and the cheapest version is
+150 rows drawn from public complaint text with the source named, plus the
+`docs/DATA-SOURCE.md` handling rules. EmoT can then serve as auxiliary
+pretraining data, which is a real technique and does not need inventing.
+
