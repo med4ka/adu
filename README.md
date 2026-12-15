@@ -299,4 +299,4 @@ minimum fails the build instead of passing quietly.
 
 ## License
 
-Not chosen yet. Pick one before the first public dataset release.
+Not chosen yet.
