@@ -61,7 +61,7 @@ scores zero, so a perfect classifier on a sample missing three labels returns
 No dependencies. Python 3.11 or newer.
 
 ```bash
-python -m unittest discover -s tests
+python -m unittest discover -s tests -t .
 
 # V1: real EmoT data, five emotion classes, stratified folds
 python scripts/evaluate.py data/emot.jsonl --folds 4 --stratified --labels emot
