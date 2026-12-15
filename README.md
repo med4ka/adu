@@ -4,7 +4,8 @@ Emotion triage for Indonesian text, starting from a five-class model over the
 IndoNLU EmoT corpus. The model answers one question: which emotional state does
 this message carry, and therefore how urgent is it?
 
-Status: evaluator and baselines work on real EmoT data. The six-class complaint
+Status: evaluator, baselines and first model work on real EmoT data
+(macro F1 0.565 against a 0.080 majority floor). The six-class complaint
 taxonomy is a V2 goal blocked on a dataset that does not exist yet.
 
 ## The two label sets
@@ -80,13 +81,50 @@ pip install -e ".[dev]"
 
 ## What is measured
 
-- **macro F1** across all six labels, per fold and on the final fold
+- **macro F1** across the label set being scored, per fold and on the final fold
 - **per-class precision, recall, F1, support**
 - **confusion matrix**, rows are truth and columns are prediction
 
 Everything is standard library. The evaluation harness is the part that must
 still run in two years on a fresh machine, and a framework pin is the fastest
 way to break that.
+
+## Result on EmoT, four stratified folds
+
+Three floors and one model, all on the same final fold (878 rows):
+
+| Line | macro F1 | accuracy |
+| --- | --- | --- |
+| Majority class | 0.080 | 0.251 |
+| Keyword cues | 0.434 | — |
+| **TF-IDF + Naive Bayes** | **0.565** | **0.591** |
+
+```bash
+python scripts/evaluate.py data/emot.jsonl --folds 4 --stratified --labels emot --model
+python scripts/emot_keyword_floor.py
+```
+
+Per-class on the final fold:
+
+| Label | precision | recall | F1 |
+| --- | --- | --- | --- |
+| anger | 0.551 | 0.914 | 0.687 |
+| happy | 0.696 | 0.576 | 0.631 |
+| love | 0.869 | 0.417 | 0.564 |
+| sadness | 0.455 | 0.553 | 0.499 |
+| fear | 0.905 | 0.295 | 0.444 |
+
+Read the two ends. Anger recall is 0.914 with precision 0.551, so the model
+over-predicts anger. Fear precision is 0.905 with recall 0.295, so it misses
+most fear and is right when it does answer. A triage product cares more about
+fear recall than anger recall, which makes that the next thing to fix rather
+than something to hide behind the average.
+
+`--model` is `src/adu/model.py`: TF-IDF with sublinear term frequency and L2
+normalisation, then multinomial Naive Bayes. Standard library, about a second to
+train, no scikit-learn. The keyword floor is `scripts/emot_keyword_floor.py`,
+with cues written for the five emotion labels so the complaint cues stay
+untouched.
 
 ## Data sources
 
@@ -163,16 +201,18 @@ it is blocked on having text worth labelling.
 ## Layout
 
 ```
-src/adu/schema.py          label space, Indonesian name mapping
-src/adu/baseline.py        keyword baseline, sklearn-shaped
-src/adu/evalkit.py         chronological and stratified folds, metrics
-scripts/evaluate.py        run the baseline through the folds
-scripts/annotate.py        validate and export a label sheet
-scripts/ingest_indonlu.py  EmoT and SmSA files to JSONL
-tests/                     35 unittest cases, no dependencies
-data/sample/               24 synthetic rows for the smoke test
-data/sheets/               label sheet format and template
-docs/                      source and dataset research
+src/adu/schema.py              label space, Indonesian name mapping
+src/adu/baseline.py            keyword baseline, sklearn-shaped
+src/adu/model.py               TF-IDF + multinomial Naive Bayes, stdlib
+src/adu/evalkit.py             chronological and stratified folds, metrics
+scripts/evaluate.py            run a model or baseline through the folds
+scripts/emot_keyword_floor.py  keyword cues for the five emotion labels
+scripts/annotate.py            validate and export a label sheet
+scripts/ingest_indonlu.py      EmoT and SmSA files to JSONL
+tests/                         50 unittest cases, no dependencies
+data/sample/                   24 synthetic rows for the smoke test
+data/sheets/                   label sheet format and template
+docs/                          source and dataset research
 ```
 
 ## Contributing

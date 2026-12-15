@@ -1,15 +1,11 @@
-"""Run the baseline through walk-forward folds and print the report.
+"""Run a model through the folds and print the report.
 
+    python scripts/evaluate.py data/emot.jsonl --folds 4 --stratified --labels emot --model
     python scripts/evaluate.py data/sample/sample.jsonl --folds 3 --min-train 8
-    python scripts/evaluate.py data/emot.jsonl --folds 4 --stratified --labels emot
 
-With timestamps the folds are chronological (`time_folds`). Without them the
-data has no ordering, so `--stratified` is accepted and the report says which
-mode ran: a shuffled fold answers "can the model separate these labels", not
-"will it hold up next month".
-
-Exits non-zero when the input cannot produce folds, so CI notices a dataset that
-quietly shrank below the minimum.
+Three lines are always printed for the final fold: the model, the keyword
+baseline where one exists for the label set, and the majority class. A model
+ships only when it beats the other two on that same fold.
 """
 
 from __future__ import annotations
@@ -24,6 +20,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from adu.baseline import KeywordBaseline  # noqa: E402
 from adu.evalkit import (  # noqa: E402
     accuracy,
+    confusion,
     format_report,
     macro_f1,
     per_class_report,
@@ -31,10 +28,10 @@ from adu.evalkit import (  # noqa: E402
     stratified_folds,
     time_folds,
 )
+from adu.model import TfidfNaiveBayes  # noqa: E402
 
 # Label sets the six-class keyword baseline does not speak. For these the
-# evaluator still measures, using the majority class as the only floor, and it
-# reports that instead of pretending the keyword cues fit.
+# evaluator still measures, and reports the majority class as the only floor.
 OTHER_LABEL_SETS = {
     "emot": ("anger", "happy", "sadness", "fear", "love"),
     "smsa": ("positive", "negative", "neutral"),
@@ -86,6 +83,7 @@ def main(argv: list[str] | None = None) -> int:
         "--stratified", action="store_true", help="shuffled folds, no timestamps needed"
     )
     parser.add_argument("--labels", choices=tuple(OTHER_LABEL_SETS), default="")
+    parser.add_argument("--model", action="store_true", help="score TF-IDF + Naive Bayes")
     parser.add_argument("--json", action="store_true", help="emit machine-readable output")
     args = parser.parse_args(argv)
 
@@ -117,13 +115,10 @@ def main(argv: list[str] | None = None) -> int:
     labels = [record["label"] for record in records]
 
     use_keywords = not args.labels
-    known = OTHER_LABEL_SETS.get(args.labels)
-    scored_labels = known  # None means "use the schema's six classes"
+    scored_labels = OTHER_LABEL_SETS.get(args.labels)
 
     rows = []
-    final_truth: list[str] = []
-    final_pred: list[str] = []
-    final_majority: list[str] = []
+    final: dict[str, tuple[list[str], list[str]]] = {}
 
     for fold in folds:
         train_texts = [texts[i] for i in fold.train_idx]
@@ -134,53 +129,84 @@ def main(argv: list[str] | None = None) -> int:
         majority = MajorityBaseline().fit(train_texts, train_labels)
         majority_predictions = majority.predict(test_texts)
 
-        if use_keywords:
-            model = KeywordBaseline().fit(train_texts, train_labels)
+        if args.model:
+            model = TfidfNaiveBayes().fit(train_texts, train_labels)
             predictions = model.predict(test_texts)
+            rows.append(score_fold(fold, test_labels, predictions, scored_labels))
+        elif use_keywords:
+            keywords = KeywordBaseline().fit(train_texts, train_labels)
+            predictions = keywords.predict(test_texts)
+            rows.append(score_fold(fold, test_labels, predictions, scored_labels))
         else:
-            # No cues exist for these label sets, so the majority class is the
+            # No cues exist for this label set, so the majority class is the
             # only floor and both report lines read the same on purpose.
             predictions = majority_predictions
+            rows.append(score_fold(fold, test_labels, predictions, scored_labels))
 
-        rows.append(score_fold(fold, test_labels, predictions, scored_labels))
-        final_truth, final_pred, final_majority = test_labels, predictions, majority_predictions
+        final = {
+            "truth": test_labels,
+            "primary": predictions,
+            "majority": majority_predictions,
+        }
 
-    per_class = per_class_report(final_truth, final_pred, scored_labels)
+    truth = final["truth"]
+    primary_pred = final["primary"]
+    majority_pred = final["majority"]
+
+    per_class = per_class_report(truth, primary_pred, scored_labels)
+    primary_f1 = macro_f1(truth, primary_pred, scored_labels)
+    primary_acc = accuracy(truth, primary_pred)
+    majority_f1 = macro_f1(truth, majority_pred, scored_labels)
+    majority_acc = accuracy(truth, majority_pred)
 
     if args.json:
-        print(
-            json.dumps(
-                {
-                    "mode": mode,
-                    "rows": len(records),
-                    "folds": [fold.__dict__ for fold in rows],
-                    "final_fold": {
-                        "macro_f1": macro_f1(final_truth, final_pred, scored_labels),
-                        "accuracy": accuracy(final_truth, final_pred),
-                        "majority_macro_f1": macro_f1(final_truth, final_majority, scored_labels),
-                        "majority_accuracy": accuracy(final_truth, final_majority),
-                    },
-                },
-                indent=2,
-            )
-        )
+        payload = {
+            "mode": mode,
+            "rows": len(records),
+            "estimator": (
+                "tfidf-naive-bayes" if args.model else ("keyword" if use_keywords else "majority")
+            ),
+            "folds": [fold.__dict__ for fold in rows],
+            "final_fold": {
+                "macro_f1": primary_f1,
+                "accuracy": primary_acc,
+                "majority_macro_f1": majority_f1,
+                "majority_accuracy": majority_acc,
+                "confusion": confusion(truth, primary_pred, scored_labels),
+                "per_class": per_class,
+            },
+        }
+        print(json.dumps(payload, indent=2))
         return 0
 
     print(format_report(rows, per_class))
     print()
     print(f"split mode: {mode}" + ("" if has_time else " (no timestamps: scores are weaker)"))
-    keyword_f1 = macro_f1(final_truth, final_pred, scored_labels)
-    keyword_acc = accuracy(final_truth, final_pred)
-    majority_f1 = macro_f1(final_truth, final_majority, scored_labels)
-    majority_acc = accuracy(final_truth, final_majority)
-    print(f"final fold, keyword baseline : macro_f1={keyword_f1:.3f}  accuracy={keyword_acc:.3f}")
-    print(f"final fold, majority class   : macro_f1={majority_f1:.3f}  accuracy={majority_acc:.3f}")
+    print(
+        f"final fold, {primary_name(args, use_keywords):<17}: "
+        f"macro_f1={primary_f1:.3f}  accuracy={primary_acc:.3f}"
+    )
+    print(
+        f"final fold, majority class   : macro_f1={majority_f1:.3f}  accuracy={majority_acc:.3f}"
+    )
     print()
-    if use_keywords:
+
+    if args.model:
+        if primary_f1 > majority_f1:
+            print("beats the majority floor on the same fold.")
+        else:
+            print("does not beat the majority floor. A model that does not beat it is not shipped.")
+    elif use_keywords:
         print("A model ships only when it beats both rows above on the same final fold.")
     else:
         print(f"label set '{args.labels}' has no keyword cues; the majority class is the floor.")
     return 0
+
+
+def primary_name(args: argparse.Namespace, use_keywords: bool) -> str:
+    if args.model:
+        return "tfidf nb"
+    return "keyword baseline" if use_keywords else "majority baseline"
 
 
 if __name__ == "__main__":
