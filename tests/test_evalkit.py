@@ -95,8 +95,16 @@ class MetricTests(unittest.TestCase):
         self.assertGreaterEqual(scored.macro_f1, 0.0)
 
     def test_accuracy_rejects_mismatched_lengths(self) -> None:
-        with self.assertRaisesRegex(ValueError, "same length"):
+        with self.assertRaisesRegex(ValueError, "differ in length"):
             accuracy(["fraud"], ["fraud", "other"])
+
+    def test_every_metric_rejects_mismatched_lengths(self) -> None:
+        # zip() without strict would drop the tail and quietly score a
+        # truncated prediction list.
+        for metric in (accuracy, macro_f1, confusion, per_class_report):
+            with self.subTest(metric=metric.__name__):
+                with self.assertRaisesRegex(ValueError, "differ in length"):
+                    metric(["fraud", "other"], ["fraud"])
 
     def test_format_report_renders_both_tables(self) -> None:
         fold = next(iter(time_folds(n_samples=40, n_folds=2, min_train=20)))

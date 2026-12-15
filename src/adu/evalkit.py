@@ -77,6 +77,20 @@ def _safe_div(numerator: float, denominator: float) -> float:
     return numerator / denominator if denominator else 0.0
 
 
+def _pairs(y_true: Sequence[str], y_pred: Sequence[str]):
+    """Pair truth with prediction and refuse to silently truncate.
+
+    `zip` without strict drops the tail when the two sequences differ in length,
+    which would let a model's extra predictions disappear and inflate a score.
+    One guard here covers every metric below.
+    """
+    if len(y_true) != len(y_pred):
+        raise ValueError(
+            f"y_true and y_pred differ in length: {len(y_true)} vs {len(y_pred)}"
+        )
+    return zip(y_true, y_pred, strict=True)
+
+
 def per_class_report(
     y_true: Sequence[str], y_pred: Sequence[str]
 ) -> list[dict[str, float | int | str]]:
@@ -86,11 +100,12 @@ def per_class_report(
     scores rather than being dropped: a label that never appears in a fold is a
     finding, not an omission.
     """
+    pairs = list(_pairs(y_true, y_pred))
     report = []
     for name in LABEL_NAMES:
-        tp = sum(1 for t, p in zip(y_true, y_pred) if t == name and p == name)
-        fp = sum(1 for t, p in zip(y_true, y_pred) if t != name and p == name)
-        fn = sum(1 for t, p in zip(y_true, y_pred) if t == name and p != name)
+        tp = sum(1 for t, p in pairs if t == name and p == name)
+        fp = sum(1 for t, p in pairs if t != name and p == name)
+        fn = sum(1 for t, p in pairs if t == name and p != name)
         support = sum(1 for t in y_true if t == name)
         precision = _safe_div(tp, tp + fp)
         recall = _safe_div(tp, tp + fn)
@@ -124,9 +139,8 @@ def macro_f1(y_true: Sequence[str], y_pred: Sequence[str]) -> float:
 
 
 def accuracy(y_true: Sequence[str], y_pred: Sequence[str]) -> float:
-    if len(y_true) != len(y_pred):
-        raise ValueError("y_true and y_pred must have the same length")
-    return _safe_div(sum(1 for t, p in zip(y_true, y_pred) if t == p), len(y_true))
+    pairs = list(_pairs(y_true, y_pred))
+    return _safe_div(sum(1 for t, p in pairs if t == p), len(y_true))
 
 
 def score_fold(fold: Fold, y_true: Sequence[str], y_pred: Sequence[str]) -> FoldScore:
@@ -143,7 +157,7 @@ def confusion(y_true: Sequence[str], y_pred: Sequence[str]) -> list[list[int]]:
     """Rows are truth, columns are prediction, both in schema order."""
     index = {name: i for i, name in enumerate(LABEL_NAMES)}
     matrix = [[0] * len(LABEL_NAMES) for _ in LABEL_NAMES]
-    for truth, pred in zip(y_true, y_pred):
+    for truth, pred in _pairs(y_true, y_pred):
         if truth in index and pred in index:
             matrix[index[truth]][index[pred]] += 1
     return matrix
