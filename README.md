@@ -5,7 +5,7 @@ IndoNLU EmoT corpus. The model answers one question: which emotional state does
 this message carry, and therefore how urgent is it?
 
 Status: evaluator, baselines and first model work on real EmoT data
-(macro F1 0.565 against a 0.080 majority floor). The six-class complaint
+(macro F1 0.635 against a 0.080 majority floor). The six-class complaint
 taxonomy is a V2 goal blocked on a dataset that does not exist yet.
 
 ## The two label sets
@@ -97,7 +97,21 @@ Three floors and one model, all on the same final fold (878 rows):
 | --- | --- | --- |
 | Majority class | 0.080 | 0.251 |
 | Keyword cues | 0.434 | — |
-| **TF-IDF + Naive Bayes** | **0.565** | **0.591** |
+| **TF-IDF + Naive Bayes, uniform prior** | **0.635** | **0.638** |
+
+Two earlier versions of the model, kept here because the comparison is the
+finding:
+
+| Prior | mean macro F1 over 4 folds | worst fold |
+| --- | --- | --- |
+| Empirical (textbook) | 0.545 | 0.507 |
+| Balanced (1/count) | 0.596 | 0.574 |
+| **Uniform** | **0.613** | **0.575** |
+
+The empirical prior was the fear-recall bug. EmoT's class counts differ by under
+a factor of two, so the prior carried almost no information, and it pushed every
+ambiguous row toward anger: recall 0.914 on anger against 0.295 on fear. Making
+the prior uniform fixed fear without overcorrecting the way 1/count did.
 
 ```bash
 python scripts/evaluate.py data/emot.jsonl --folds 4 --stratified --labels emot --model
@@ -108,23 +122,22 @@ Per-class on the final fold:
 
 | Label | precision | recall | F1 |
 | --- | --- | --- | --- |
-| anger | 0.551 | 0.914 | 0.687 |
-| happy | 0.696 | 0.576 | 0.631 |
-| love | 0.869 | 0.417 | 0.564 |
-| sadness | 0.455 | 0.553 | 0.499 |
-| fear | 0.905 | 0.295 | 0.444 |
+| anger | 0.617 | 0.877 | 0.724 |
+| love | 0.770 | 0.606 | 0.678 |
+| happy | 0.736 | 0.576 | 0.646 |
+| fear | 0.800 | 0.496 | 0.612 |
+| sadness | 0.482 | 0.548 | 0.513 |
 
-Read the two ends. Anger recall is 0.914 with precision 0.551, so the model
-over-predicts anger. Fear precision is 0.905 with recall 0.295, so it misses
-most fear and is right when it does answer. A triage product cares more about
-fear recall than anger recall, which makes that the next thing to fix rather
-than something to hide behind the average.
+Fear precision stays high (0.800) and recall improved 0.295 → 0.496. Sadness is
+now the weakest class at 0.482 precision, and it is the next one to look at
+rather than the average.
 
-`--model` is `src/adu/model.py`: TF-IDF with sublinear term frequency and L2
-normalisation, then multinomial Naive Bayes. Standard library, about a second to
-train, no scikit-learn. The keyword floor is `scripts/emot_keyword_floor.py`,
-with cues written for the five emotion labels so the complaint cues stay
-untouched.
+Also measured and rejected: bigrams (macro F1 0.506, worse), and fully balanced
+1/count priors (0.596 mean, better than empirical but worse than uniform).
+
+`--model` runs `src/adu/model.py`, standard library only, about a second to
+train. The keyword floor is `scripts/emot_keyword_floor.py`, with cues written
+for the five emotion labels so the complaint cues stay untouched.
 
 ## Data sources
 
@@ -209,7 +222,7 @@ scripts/evaluate.py            run a model or baseline through the folds
 scripts/emot_keyword_floor.py  keyword cues for the five emotion labels
 scripts/annotate.py            validate and export a label sheet
 scripts/ingest_indonlu.py      EmoT and SmSA files to JSONL
-tests/                         50 unittest cases, no dependencies
+tests/                         58 unittest cases, no dependencies
 data/sample/                   24 synthetic rows for the smoke test
 data/sheets/                   label sheet format and template
 docs/                          source and dataset research

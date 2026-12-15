@@ -126,5 +126,58 @@ class LeakTests(unittest.TestCase):
         self.assertEqual(model_b.predict(["marah sekali"]), ["anger"])
 
 
+class PriorTests(unittest.TestCase):
+    def test_uniform_prior_is_equal_across_classes(self) -> None:
+        # The claim is about the prior, not about the final prediction: with
+        # identical text the likelihood still differs per class, so asserting a
+        # prediction here would test Naive Bayes, not the prior.
+        texts = ["marah"] * 10 + ["takut"]
+        labels = ["a"] * 10 + ["b"]
+        model = TfidfNaiveBayes(prior="uniform").fit(texts, labels)
+        self.assertAlmostEqual(model._prior["a"], model._prior["b"], places=9)
+
+    def test_empirical_prior_orders_by_frequency(self) -> None:
+        texts = ["marah"] * 10 + ["takut"]
+        labels = ["a"] * 10 + ["b"]
+        model = TfidfNaiveBayes(prior="empirical").fit(texts, labels)
+        self.assertGreater(model._prior["a"], model._prior["b"])
+
+    def test_uniform_prior_still_follows_a_strong_text_signal(self) -> None:
+        # A uniform prior must not override clear evidence.
+        texts = ["marah sekali"] * 10 + ["takut sekali"] * 1
+        labels = ["a"] * 10 + ["b"]
+        model = TfidfNaiveBayes(prior="uniform").fit(texts, labels)
+        self.assertEqual(model.predict(["takut sekali"]), ["b"])
+
+    def test_invalid_prior_raises(self) -> None:
+        with self.assertRaises(ValueError):
+            TfidfNaiveBayes(prior="balanced")
+
+    def test_proba_sums_to_one(self) -> None:
+        texts = ["marah sekali"] * 5 + ["takut"] * 5 + ["sedih"] * 5
+        labels = ["a"] * 5 + ["b"] * 5 + ["c"] * 5
+        model = TfidfNaiveBayes().fit(texts, labels)
+        probabilities = model.predict_proba(["takut sekali"])[0]
+        self.assertAlmostEqual(sum(probabilities.values()), 1.0, places=6)
+
+
+class NgramTests(unittest.TestCase):
+    def test_bigram_mode_adds_pairs(self) -> None:
+        tokens = tokenize("rasa takut sekali", ngram=2)
+        self.assertIn("rasa takut", tokens)
+        self.assertIn("takut sekali", tokens)
+        self.assertEqual(len(tokens), 3 + 2)
+
+    def test_invalid_ngram_raises(self) -> None:
+        with self.assertRaises(ValueError):
+            TfidfNaiveBayes(ngram=3)
+
+    def test_bigram_mode_predicts(self) -> None:
+        texts = ["rasa takut sekali", "aku marah banget", "sedih menangis"]
+        labels = ["fear", "anger", "sadness"]
+        model = TfidfNaiveBayes(ngram=2).fit(texts, labels)
+        self.assertEqual(model.predict(["rasa takut sekali"]), ["fear"])
+
+
 if __name__ == "__main__":
     unittest.main()
