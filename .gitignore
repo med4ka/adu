@@ -33,3 +33,7 @@ models/
 Thumbs.db
 .idea/
 .vscode/
+
+# Markdown docs stay local; only README.md ships in the repo
+*.md
+!README.md
